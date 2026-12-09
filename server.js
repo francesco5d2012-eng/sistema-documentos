@@ -26,7 +26,6 @@ const BUCKET_NAME = process.env.R2_BUCKET_NAME;
 const R2_PUBLIC_URL = (process.env.R2_PUBLIC_URL || '').replace(/\/$/, '');
 
 // Configurar Multer en memoria (RAM) con corrección de codificación UTF-8
-// <-- AJUSTE 1: fileFilter para solucionar el problema de la ñ y tildes
 const upload = multer({ 
   storage: multer.memoryStorage(),
   fileFilter: (req, file, cb) => {
@@ -35,7 +34,7 @@ const upload = multer({
   }
 });
 
-// Conexión a PostgreSQL Neon (con respaldo directo integrado y sin channel_binding)
+// Conexión a PostgreSQL Neon
 const RAW_DB_URL = process.env.DATABASE_URL || 'postgresql://neondb_owner:npg_hQ2pcDf0EnXm@ep-dry-glitter-b4cqe8pc-pooler.c-6.us-east-2.aws.neon.tech/neondb?sslmode=require';
 const CLEAN_DB_URL = RAW_DB_URL.replace('&channel_binding=require', '');
 
@@ -55,18 +54,18 @@ async function initDB() {
 }
 initDB();
 
-// Configuración de límites: 10 PDFs, 10 Exceles y 100 Fotografías
+// <-- AJUSTE 1: Nuevos límites (50 PDFs/Word y 50 Exceles)
 const multiUpload = (req, res, next) => {
   const uploader = upload.fields([
-    { name: 'pdfs', maxCount: 10 },
-    { name: 'excels', maxCount: 10 },
+    { name: 'pdfs', maxCount: 50 },     // Antes 10
+    { name: 'excels', maxCount: 50 },   // Antes 10
     { name: 'imagenes', maxCount: 100 }
   ]);
 
   uploader(req, res, function (err) {
     if (err instanceof multer.MulterError) {
       if (err.code === 'LIMIT_UNEXPECTED_FILE') {
-        return res.status(400).json({ error: 'Has superado el límite permitido (Máx: 10 PDFs, 10 Exceles o 100 Fotografías).' });
+        return res.status(400).json({ error: 'Has superado el límite permitido (Máx: 50 Documentos, 50 Exceles o 100 Fotografías).' });
       }
       return res.status(400).json({ error: err.message });
     } else if (err) {
@@ -78,7 +77,6 @@ const multiUpload = (req, res, next) => {
 
 // Función auxiliar para subir archivo a Cloudflare R2
 async function subirArchivoAR2(file, carpeta, documentoId) {
-  // Reemplazamos caracteres especiales para la Key de R2
   const nombreLimpio = file.originalname.replace(/[^a-zA-Z0-9._-]/g, '_');
   const r2Key = `${carpeta}/${documentoId}_${Date.now()}_${nombreLimpio}`;
 
@@ -95,7 +93,6 @@ async function subirArchivoAR2(file, carpeta, documentoId) {
 
 // ==================== FUNCIONES AUXILIARES ====================
 
-// 1. Obtener partidas filtradas (Pestaña 1 y 2)
 async function obtenerPartidasFiltradas(filtros) {
   const { anio, proyecto, valorizacion, partida, estado } = filtros;
   let query = 'SELECT * FROM documentos_reporte WHERE 1=1';
@@ -137,7 +134,6 @@ async function obtenerPartidasFiltradas(filtros) {
   return partidas;
 }
 
-// 2. Obtener datos de CEPRODER filtrados (Pestaña 3)
 async function obtenerDatosCeproder(filtros) {
   const { proyecto, fInicio, fFin, valorizacion, adenda, partidas, comunidad, genero, edad, dni, nombres } = filtros;
   
@@ -339,7 +335,6 @@ app.get('/api/documentos/:id/zip', async (req, res) => {
       if (arch.r2_key) {
         const obj = await s3Client.send(new GetObjectCommand({ Bucket: BUCKET_NAME, Key: arch.r2_key }));
         
-        // <-- AJUSTE 2: Corrección de codificación UTF-8 al crear el ZIP
         const nombreArchivoUTF8 = Buffer.from(arch.nombre_original, 'utf8');
         archive.append(obj.Body, { name: `${arch.categoria.toUpperCase()}/${nombreArchivoUTF8}` });
       }
@@ -502,7 +497,6 @@ app.get('/api/reporte-excel', async (req, res) => {
 
 // ==================== RUTAS PESTAÑA 3 (CEPRODER) ====================
 
-// 1. Obtener datos con filtros
 app.get('/api/ceproder', async (req, res) => {
   try {
     const data = await obtenerDatosCeproder(req.query);
@@ -513,7 +507,6 @@ app.get('/api/ceproder', async (req, res) => {
   }
 });
 
-// 2. Exportar a Excel con filtros aplicados
 app.get('/api/ceproder/exportar', async (req, res) => {
   try {
     const data = await obtenerDatosCeproder(req.query);
@@ -548,7 +541,6 @@ app.get('/api/ceproder/exportar', async (req, res) => {
   }
 });
 
-// 3. Obtener Partidas únicas para los filtros
 app.get('/api/ceproder/partidas', async (req, res) => {
   try {
     const result = await pool.query('SELECT DISTINCT cod_partida FROM reportes_ceproder WHERE cod_partida IS NOT NULL ORDER BY cod_partida');
@@ -558,6 +550,5 @@ app.get('/api/ceproder/partidas', async (req, res) => {
   }
 });
 
-// ==================== ENCENDER SERVIDOR ====================
 const PORT = process.env.PORT || 3001;
 app.listen(PORT, () => console.log(`🚀 Servidor corriendo en http://localhost:${PORT}/reportes.html`));
