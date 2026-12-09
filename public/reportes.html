@@ -829,9 +829,19 @@
     const proys = [...new Set(listaGlobal.map(d => d.proyecto))];
     const valos = [...new Set(listaGlobal.map(d => d.valorizacion))];
 
+    // Guardar valores actuales
+    const valAnio = document.getElementById('filtro-anio').value;
+    const valProy = document.getElementById('filtro-proyecto').value;
+    const valValo = document.getElementById('filtro-valorizacion').value;
+
     document.getElementById('filtro-anio').innerHTML = '<option value="">Todos</option>' + anios.map(a => `<option value="${a}">${a}</option>`).join('');
     document.getElementById('filtro-proyecto').innerHTML = '<option value="">Todos</option>' + proys.map(p => `<option value="${p}">${p}</option>`).join('');
     document.getElementById('filtro-valorizacion').innerHTML = '<option value="">Todas</option>' + valos.map(v => `<option value="${v}">${v}</option>`).join('');
+
+    // Restaurar valores
+    if (valAnio) document.getElementById('filtro-anio').value = valAnio;
+    if (valProy) document.getElementById('filtro-proyecto').value = valProy;
+    if (valValo) document.getElementById('filtro-valorizacion').value = valValo;
   }
 
   // ==================== FILTROS PESTAÑA 2 (GESTIÓN) ====================
@@ -840,9 +850,19 @@
     const proys = [...new Set(listaGlobal.map(d => d.proyecto))];
     const valos = [...new Set(listaGlobal.map(d => d.valorizacion))];
 
+    // Guardar valores actuales
+    const valAnio = document.getElementById('filtro-anio-gestion').value;
+    const valProy = document.getElementById('filtro-proyecto-gestion').value;
+    const valValo = document.getElementById('filtro-valorizacion-gestion').value;
+
     document.getElementById('filtro-anio-gestion').innerHTML = '<option value="">Todos</option>' + anios.map(a => `<option value="${a}">${a}</option>`).join('');
     document.getElementById('filtro-proyecto-gestion').innerHTML = '<option value="">Todos</option>' + proys.map(p => `<option value="${p}">${p}</option>`).join('');
     document.getElementById('filtro-valorizacion-gestion').innerHTML = '<option value="">Todas</option>' + valos.map(v => `<option value="${v}">${v}</option>`).join('');
+
+    // Restaurar valores
+    if (valAnio) document.getElementById('filtro-anio-gestion').value = valAnio;
+    if (valProy) document.getElementById('filtro-proyecto-gestion').value = valProy;
+    if (valValo) document.getElementById('filtro-valorizacion-gestion').value = valValo;
   }
 
   function aplicarFiltrosGestion() {
@@ -1093,7 +1113,16 @@
     }
 
     modalFormulario.hide();
-    await cargarDatos();
+
+    // Recargar manteniendo el filtro actual
+    const qGestion = new URLSearchParams({
+      anio: document.getElementById('filtro-anio-gestion').value,
+      proyecto: document.getElementById('filtro-proyecto-gestion').value,
+      valorizacion: document.getElementById('filtro-valorizacion-gestion').value,
+      estado: document.getElementById('filtro-estado-gestion').value,
+      partida: document.getElementById('filtro-partida-gestion').value
+    });
+    await cargarDatos('?' + qGestion.toString());
     llenarFiltros();
     llenarFiltrosGestion();
   });
@@ -1101,14 +1130,30 @@
   async function eliminarArchivo(fileId) {
     if (confirm('¿Deseas eliminar este archivo adjunto?')) {
       await fetch(`/api/archivos/${fileId}`, { method: 'DELETE' });
-      await cargarDatos();
+      // Recargar manteniendo el filtro actual
+      const qGestion = new URLSearchParams({
+        anio: document.getElementById('filtro-anio-gestion').value,
+        proyecto: document.getElementById('filtro-proyecto-gestion').value,
+        valorizacion: document.getElementById('filtro-valorizacion-gestion').value,
+        estado: document.getElementById('filtro-estado-gestion').value,
+        partida: document.getElementById('filtro-partida-gestion').value
+      });
+      await cargarDatos('?' + qGestion.toString());
     }
   }
 
   async function eliminarDoc(id) {
     if (confirm('¿Eliminar esta partida y todos sus archivos adjuntos?')) {
       await fetch(`/api/documentos/${id}`, { method: 'DELETE' });
-      await cargarDatos();
+      // Recargar manteniendo el filtro actual
+      const qGestion = new URLSearchParams({
+        anio: document.getElementById('filtro-anio-gestion').value,
+        proyecto: document.getElementById('filtro-proyecto-gestion').value,
+        valorizacion: document.getElementById('filtro-valorizacion-gestion').value,
+        estado: document.getElementById('filtro-estado-gestion').value,
+        partida: document.getElementById('filtro-partida-gestion').value
+      });
+      await cargarDatos('?' + qGestion.toString());
       llenarFiltros();
       llenarFiltrosGestion();
     }
