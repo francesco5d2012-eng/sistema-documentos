@@ -25,8 +25,15 @@ const s3Client = new S3Client({
 const BUCKET_NAME = process.env.R2_BUCKET_NAME;
 const R2_PUBLIC_URL = (process.env.R2_PUBLIC_URL || '').replace(/\/$/, '');
 
-// Configurar Multer en memoria (RAM)
-const upload = multer({ storage: multer.memoryStorage() });
+// Configurar Multer en memoria (RAM) con corrección de codificación UTF-8
+// <-- AJUSTE 1: fileFilter para solucionar el problema de la ñ y tildes
+const upload = multer({ 
+  storage: multer.memoryStorage(),
+  fileFilter: (req, file, cb) => {
+    file.originalname = Buffer.from(file.originalname, 'latin1').toString('utf8');
+    cb(null, true);
+  }
+});
 
 // Conexión a PostgreSQL Neon (con respaldo directo integrado y sin channel_binding)
 const RAW_DB_URL = process.env.DATABASE_URL || 'postgresql://neondb_owner:npg_hQ2pcDf0EnXm@ep-dry-glitter-b4cqe8pc-pooler.c-6.us-east-2.aws.neon.tech/neondb?sslmode=require';
@@ -71,6 +78,7 @@ const multiUpload = (req, res, next) => {
 
 // Función auxiliar para subir archivo a Cloudflare R2
 async function subirArchivoAR2(file, carpeta, documentoId) {
+  // Reemplazamos caracteres especiales para la Key de R2
   const nombreLimpio = file.originalname.replace(/[^a-zA-Z0-9._-]/g, '_');
   const r2Key = `${carpeta}/${documentoId}_${Date.now()}_${nombreLimpio}`;
 
@@ -330,7 +338,10 @@ app.get('/api/documentos/:id/zip', async (req, res) => {
     for (const arch of archivosRes.rows) {
       if (arch.r2_key) {
         const obj = await s3Client.send(new GetObjectCommand({ Bucket: BUCKET_NAME, Key: arch.r2_key }));
-        archive.append(obj.Body, { name: `${arch.categoria.toUpperCase()}/${arch.nombre_original}` });
+        
+        // <-- AJUSTE 2: Corrección de codificación UTF-8 al crear el ZIP
+        const nombreArchivoUTF8 = Buffer.from(arch.nombre_original, 'utf8');
+        archive.append(obj.Body, { name: `${arch.categoria.toUpperCase()}/${nombreArchivoUTF8}` });
       }
     }
 
