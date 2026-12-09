@@ -154,6 +154,40 @@
 
     <!-- ==================== PESTAÑA 2: GESTIÓN CRUD ==================== -->
     <div class="tab-pane fade" id="tab-gestion">
+      <!-- Filtros idénticos a la Pestaña 1 -->
+      <div class="card p-3 mb-4">
+        <div class="row g-3 align-items-end">
+          <div class="col-md-2">
+            <label class="form-label small text-secondary">Año</label>
+            <select id="filtro-anio-gestion" class="form-select"><option value="">Todos</option></select>
+          </div>
+          <div class="col-md-3">
+            <label class="form-label small text-secondary">Proyecto</label>
+            <select id="filtro-proyecto-gestion" class="form-select"><option value="">Todos</option></select>
+          </div>
+          <div class="col-md-2">
+            <label class="form-label small text-secondary">Valorización</label>
+            <select id="filtro-valorizacion-gestion" class="form-select"><option value="">Todas</option></select>
+          </div>
+          <div class="col-md-2">
+            <label class="form-label small text-secondary">Estado</label>
+            <select id="filtro-estado-gestion" class="form-select">
+              <option value="">Todos</option>
+              <option value="con_archivo">Con archivos</option>
+              <option value="sin_archivo">Sin archivos</option>
+            </select>
+          </div>
+          <div class="col-md-3">
+            <label class="form-label small text-secondary">Buscar Partida (BD)</label>
+            <div class="input-group">
+              <input type="text" id="filtro-partida-gestion" class="form-control" placeholder="Código o descripción...">
+              <button class="btn btn-primary" onclick="aplicarFiltrosGestion()"><i class="bi bi-funnel"></i></button>
+              <button class="btn btn-outline-secondary" onclick="limpiarFiltrosGestion()"><i class="bi bi-arrow-counterclockwise"></i></button>
+            </div>
+          </div>
+        </div>
+      </div>
+
       <div class="card p-3">
         <div class="row align-items-center mb-2 g-2">
           <div class="col-md-6">
@@ -364,7 +398,6 @@
             </div>
             <div class="col-md-5">
               <label class="form-label small text-secondary">Valorización</label>
-              <!-- UN SOLO CAMPO DE VALORIZACIÓN POR REGISTRO -->
               <select id="doc-valorizacion" class="form-select" required>
                 <option value="VALORIZACION N° 01">VALORIZACION N° 01</option>
                 <option value="VALORIZACION N° 02">VALORIZACION N° 02</option>
@@ -468,7 +501,7 @@
     "CONGOTA ARCOSPAMPA", "CCARAMPA"
   ];
 
-  // Listado oficial completo de Partidas por Proyecto según relación con proyectos y partidas.xlsx
+  // Listado oficial completo de Partidas por Proyecto
   const dependenciasPartidas = {
     "AGRICULTURA FAMILIAR": [
       { v: "1.1.1", t: "1.1.1 Presentacion de Eca y prueba de caja inicial" },
@@ -681,13 +714,11 @@
     const limpio = (texto || '').trim();
     if (!limpio || limpio === '—') return { tipo: 'vacio', val: '' };
 
-    // Formato fecha DD/MM/YYYY
     if (/^\d{1,2}\/\d{1,2}\/\d{4}$/.test(limpio)) {
       const [d, m, y] = limpio.split('/').map(Number);
       return { tipo: 'num', val: new Date(y, m - 1, d).getTime() };
     }
 
-    // Número puro
     if (/^-?\d+(\.\d+)?$/.test(limpio)) {
       return { tipo: 'num', val: parseFloat(limpio) };
     }
@@ -700,7 +731,6 @@
     if (!tbody) return;
 
     const todasFilas = Array.from(tbody.querySelectorAll('tr'));
-    // Si la tabla solo tiene mensaje vacío, no hacer nada
     if (todasFilas.length <= 1 && todasFilas[0] && todasFilas[0].cells.length === 1) return;
 
     const filasFijas = todasFilas.filter(r => r.classList.contains('fila-total-fija'));
@@ -708,7 +738,6 @@
 
     const esAsc = !th.classList.contains('asc');
 
-    // Reiniciar iconos de las demás columnas de esta tabla
     table.querySelectorAll('thead th').forEach(h => {
       h.classList.remove('asc', 'desc');
       const icon = h.querySelector('.sort-icon i');
@@ -743,7 +772,6 @@
     filasFijas.forEach(r => tbody.appendChild(r));
   }
 
-  // Buscador global instantáneo para cualquier tabla de la vista
   function filtrarTablaVista(tbodyId, textoBusqueda, badgeContadorId = null) {
     const tbody = document.getElementById(tbodyId);
     if (!tbody) return;
@@ -781,6 +809,7 @@
     actualizarPartidas();
     await cargarDatos();
     llenarFiltros();
+    llenarFiltrosGestion();
   }
 
   async function cargarDatos(params = '') {
@@ -803,6 +832,37 @@
     document.getElementById('filtro-anio').innerHTML = '<option value="">Todos</option>' + anios.map(a => `<option value="${a}">${a}</option>`).join('');
     document.getElementById('filtro-proyecto').innerHTML = '<option value="">Todos</option>' + proys.map(p => `<option value="${p}">${p}</option>`).join('');
     document.getElementById('filtro-valorizacion').innerHTML = '<option value="">Todas</option>' + valos.map(v => `<option value="${v}">${v}</option>`).join('');
+  }
+
+  // ==================== FILTROS PESTAÑA 2 (GESTIÓN) ====================
+  function llenarFiltrosGestion() {
+    const anios = [...new Set(listaGlobal.map(d => d.anio))];
+    const proys = [...new Set(listaGlobal.map(d => d.proyecto))];
+    const valos = [...new Set(listaGlobal.map(d => d.valorizacion))];
+
+    document.getElementById('filtro-anio-gestion').innerHTML = '<option value="">Todos</option>' + anios.map(a => `<option value="${a}">${a}</option>`).join('');
+    document.getElementById('filtro-proyecto-gestion').innerHTML = '<option value="">Todos</option>' + proys.map(p => `<option value="${p}">${p}</option>`).join('');
+    document.getElementById('filtro-valorizacion-gestion').innerHTML = '<option value="">Todas</option>' + valos.map(v => `<option value="${v}">${v}</option>`).join('');
+  }
+
+  function aplicarFiltrosGestion() {
+    const q = new URLSearchParams({
+      anio: document.getElementById('filtro-anio-gestion').value,
+      proyecto: document.getElementById('filtro-proyecto-gestion').value,
+      valorizacion: document.getElementById('filtro-valorizacion-gestion').value,
+      estado: document.getElementById('filtro-estado-gestion').value,
+      partida: document.getElementById('filtro-partida-gestion').value
+    });
+    cargarDatos('?' + q.toString());
+  }
+
+  function limpiarFiltrosGestion() {
+    document.getElementById('filtro-anio-gestion').value = '';
+    document.getElementById('filtro-proyecto-gestion').value = '';
+    document.getElementById('filtro-valorizacion-gestion').value = '';
+    document.getElementById('filtro-estado-gestion').value = '';
+    document.getElementById('filtro-partida-gestion').value = '';
+    cargarDatos();
   }
 
   function llenarComunidadesCeproder() {
@@ -982,7 +1042,6 @@
     document.getElementById('doc-anio').value = d.anio;
     document.getElementById('doc-proyecto').value = d.proyecto;
 
-    // Seleccionar únicamente la valorización que pertenece al registro
     const selectVal = document.getElementById('doc-valorizacion');
     const valRegistro = (d.valorizacion || '').trim();
     if (valRegistro && !Array.from(selectVal.options).some(opt => opt.value === valRegistro)) {
@@ -1036,6 +1095,7 @@
     modalFormulario.hide();
     await cargarDatos();
     llenarFiltros();
+    llenarFiltrosGestion();
   });
 
   async function eliminarArchivo(fileId) {
@@ -1050,6 +1110,7 @@
       await fetch(`/api/documentos/${id}`, { method: 'DELETE' });
       await cargarDatos();
       llenarFiltros();
+      llenarFiltrosGestion();
     }
   }
 
