@@ -10,10 +10,11 @@ const { S3Client, PutObjectCommand, DeleteObjectCommand, GetObjectCommand } = re
 
 const app = express();
 app.use(cors());
-app.use(express.json());
+app.use(express.json({ limit: '50mb' }));
+app.use(express.urlencoded({ limit: '50mb', extended: true }));
 app.use(express.static(path.join(__dirname, 'public')));
 
-// Configurar cliente de Cloudflare R2 (Compatible con S3)
+// Configurar cliente de Cloudflare R2
 const s3Client = new S3Client({
   region: 'auto',
   endpoint: `https://${process.env.R2_ACCOUNT_ID}.r2.cloudflarestorage.com`,
@@ -25,9 +26,10 @@ const s3Client = new S3Client({
 const BUCKET_NAME = process.env.R2_BUCKET_NAME;
 const R2_PUBLIC_URL = (process.env.R2_PUBLIC_URL || '').replace(/\/$/, '');
 
-// Configurar Multer en memoria (RAM) con corrección de codificación UTF-8
+// Configurar Multer
 const upload = multer({ 
   storage: multer.memoryStorage(),
+  limits: { fileSize: 50 * 1024 * 1024 }, // Límite de 50MB por archivo
   fileFilter: (req, file, cb) => {
     file.originalname = Buffer.from(file.originalname, 'latin1').toString('utf8');
     cb(null, true);
@@ -43,7 +45,6 @@ const pool = new Pool({
   ssl: { rejectUnauthorized: false }
 });
 
-// Verificar conexión y tablas al iniciar
 async function initDB() {
   try {
     const res = await pool.query('SELECT NOW()');
@@ -62,25 +63,22 @@ const RENDER_URL = process.env.RENDER_EXTERNAL_URL || 'https://sistema-documento
 // Latido para Render (cada 14 minutos)
 setInterval(async () => {
   try {
-    console.log('💓 Enviando latido a Render para evitar suspensión...');
-    const res = await fetch(RENDER_URL);
-    if (res.ok) console.log('✅ Render despierto.');
+    console.log('💓 Latido a Render...');
+    await fetch(RENDER_URL);
   } catch (error) {
-    console.error('⚠️ Falló el latido a Render:', error.message);
+    console.error('⚠️ Falló latido a Render:', error.message);
   }
 }, 14 * 60 * 1000); 
 
 // Latido para Neon (cada 4 minutos)
 setInterval(async () => {
   try {
-    console.log('💓 Enviando latido a Neon DB...');
+    console.log('💓 Latido a Neon DB...');
     await pool.query('SELECT 1');
-    console.log('✅ Neon DB activa.');
   } catch (error) {
-    console.error('⚠️ Falló el latido a Neon:', error.message);
+    console.error('⚠️ Falló latido a Neon:', error.message);
   }
 }, 4 * 60 * 1000);
-// ==========================================
 
 // Configuración de límites: 50 PDFs/Word, 50 Exceles y 100 Fotografías
 const multiUpload = (req, res, next) => {
@@ -179,14 +177,8 @@ async function obtenerDatosCeproder(filtros) {
       values.push(proyecto);
     }
   }
-  if (fInicio) {
-    query += ` AND fecha >= $${i++}`;
-    values.push(fInicio);
-  }
-  if (fFin) {
-    query += ` AND fecha <= $${i++}`;
-    values.push(fFin);
-  }
+  if (fInicio) { query += ` AND fecha >= $${i++}`; values.push(fInicio); }
+  if (fFin) { query += ` AND fecha <= $${i++}`; values.push(fFin); }
   if (valorizacion) {
     query += ` AND (CAST(valorizacion AS TEXT) = $${i} OR CAST(valorizacion AS TEXT) = LPAD($${i}, 2, '0') OR CAST(valorizacion AS TEXT) ILIKE '%' || $${i} || '%')`;
     values.push(valorizacion.toString().trim());
@@ -201,22 +193,10 @@ async function obtenerDatosCeproder(filtros) {
     query += ` AND REGEXP_REPLACE(UPPER(TRIM(comunidad)), '[,.-]+|\\s+', ' ', 'g') = REGEXP_REPLACE(UPPER(TRIM($${i++})), '[,.-]+|\\s+', ' ', 'g')`;
     values.push(comunidad);
   }
-  if (genero) {
-    query += ` AND UPPER(TRIM(genero)) = UPPER(TRIM($${i++}))`;
-    values.push(genero);
-  }
-  if (edad) {
-    query += ` AND CAST(edad AS TEXT) = $${i++}`;
-    values.push(edad.toString().trim());
-  }
-  if (dni) {
-    query += ` AND CAST(dni AS TEXT) ILIKE $${i++}`;
-    values.push(`%${dni.trim()}%`);
-  }
-  if (nombres) {
-    query += ` AND nombres_apellidos ILIKE $${i++}`;
-    values.push(`%${nombres.trim()}%`);
-  }
+  if (genero) { query += ` AND UPPER(TRIM(genero)) = UPPER(TRIM($${i++}))`; values.push(genero); }
+  if (edad) { query += ` AND CAST(edad AS TEXT) = $${i++}`; values.push(edad.toString().trim()); }
+  if (dni) { query += ` AND CAST(dni AS TEXT) ILIKE $${i++}`; values.push(`%${dni.trim()}%`); }
+  if (nombres) { query += ` AND nombres_apellidos ILIKE $${i++}`; values.push(`%${nombres.trim()}%`); }
   if (partidas && partidas.trim().length > 0) {
     const arrayPartidas = partidas.split(',').map(p => p.trim()).filter(Boolean);
     if (arrayPartidas.length > 0) {
@@ -226,12 +206,11 @@ async function obtenerDatosCeproder(filtros) {
   }
 
   query += ' ORDER BY comunidad ASC, nombres_apellidos ASC';
-
   const result = await pool.query(query, values);
   return result.rows;
 }
 
-// ==================== RUTAS PESTAÑA 1 Y 2 ====================
+// ==================== RUTAS ====================
 
 app.get('/api/documentos', async (req, res) => {
   try {
@@ -253,39 +232,40 @@ app.post('/api/documentos', multiUpload, async (req, res) => {
     );
     const docId = insertRes.rows[0].id;
 
+    // RESPONDEMOS RÁPIDO AL NAVEGADOR PARA EVITAR EL TIMEOUT (502)
+    res.json({ ok: true, id: docId });
+
+    // PROCESAMOS LOS ARCHIVOS EN SEGUNDO PLANO
     const grupos = [
       { campo: 'pdfs', categoria: 'pdf' },
       { campo: 'excels', categoria: 'excel' },
       { campo: 'imagenes', categoria: 'imagen' }
     ];
 
-    // Subida en paralelo optimizada
-    const promesasSubida = [];
-    for (const g of grupos) {
-      const files = (req.files && req.files[g.campo]) || [];
-      for (const file of files) {
-        promesasSubida.push(
-          (async () => {
-            try {
-              const { r2Key, archivoUrl } = await subirArchivoAR2(file, g.categoria, docId);
-              await pool.query(
-                `INSERT INTO documento_archivos (documento_id, categoria, nombre_original, archivo_url, r2_key)
-                 VALUES ($1, $2, $3, $4, $5)`,
-                [docId, g.categoria, file.originalname, archivoUrl, r2Key]
-              );
-            } catch (errFile) {
-              console.error(`⚠️ Falló archivo ${file.originalname}:`, errFile.message);
-            }
-          })()
-        );
+    (async () => {
+      for (const g of grupos) {
+        const files = (req.files && req.files[g.campo]) || [];
+        for (const file of files) {
+          try {
+            const { r2Key, archivoUrl } = await subirArchivoAR2(file, g.categoria, docId);
+            await pool.query(
+              `INSERT INTO documento_archivos (documento_id, categoria, nombre_original, archivo_url, r2_key)
+               VALUES ($1, $2, $3, $4, $5)`,
+              [docId, g.categoria, file.originalname, archivoUrl, r2Key]
+            );
+          } catch (errFile) {
+            console.error(`⚠️ Falló archivo ${file.originalname}:`, errFile.message);
+          }
+        }
       }
-    }
-    await Promise.all(promesasSubida);
+      console.log(`✅ Subida en segundo plano finalizada para el documento ${docId}`);
+    })();
 
-    res.json({ ok: true, id: docId });
   } catch (err) {
     console.error('Error en POST /api/documentos:', err);
-    res.status(500).json({ error: err.message });
+    if (!res.headersSent) {
+      res.status(500).json({ error: err.message });
+    }
   }
 });
 
@@ -301,39 +281,40 @@ app.put('/api/documentos/:id', multiUpload, async (req, res) => {
       [anio, proyecto, valorizacion, partida_codigo, partida_descripcion, docId]
     );
 
+    // RESPONDEMOS RÁPIDO
+    res.json({ ok: true });
+
+    // PROCESAMOS EN SEGUNDO PLANO
     const grupos = [
       { campo: 'pdfs', categoria: 'pdf' },
       { campo: 'excels', categoria: 'excel' },
       { campo: 'imagenes', categoria: 'imagen' }
     ];
 
-    // Subida en paralelo optimizada
-    const promesasSubida = [];
-    for (const g of grupos) {
-      const files = (req.files && req.files[g.campo]) || [];
-      for (const file of files) {
-        promesasSubida.push(
-          (async () => {
-            try {
-              const { r2Key, archivoUrl } = await subirArchivoAR2(file, g.categoria, docId);
-              await pool.query(
-                `INSERT INTO documento_archivos (documento_id, categoria, nombre_original, archivo_url, r2_key)
-                 VALUES ($1, $2, $3, $4, $5)`,
-                [docId, g.categoria, file.originalname, archivoUrl, r2Key]
-              );
-            } catch (errFile) {
-              console.error(`⚠️ Falló archivo ${file.originalname}:`, errFile.message);
-            }
-          })()
-        );
+    (async () => {
+      for (const g of grupos) {
+        const files = (req.files && req.files[g.campo]) || [];
+        for (const file of files) {
+          try {
+            const { r2Key, archivoUrl } = await subirArchivoAR2(file, g.categoria, docId);
+            await pool.query(
+              `INSERT INTO documento_archivos (documento_id, categoria, nombre_original, archivo_url, r2_key)
+               VALUES ($1, $2, $3, $4, $5)`,
+              [docId, g.categoria, file.originalname, archivoUrl, r2Key]
+            );
+          } catch (errFile) {
+            console.error(`⚠️ Falló archivo ${file.originalname}:`, errFile.message);
+          }
+        }
       }
-    }
-    await Promise.all(promesasSubida);
+      console.log(`✅ Subida en segundo plano finalizada para el documento ${docId}`);
+    })();
 
-    res.json({ ok: true });
   } catch (err) {
     console.error('Error en PUT /api/documentos/:id:', err);
-    res.status(500).json({ error: err.message });
+    if (!res.headersSent) {
+      res.status(500).json({ error: err.message });
+    }
   }
 });
 
@@ -408,6 +389,7 @@ app.get('/api/r2-file', async (req, res) => {
   }
 });
 
+// (Las rutas de reportes Excel y CEPRODER se mantienen igual que en tu versión anterior)
 app.get('/api/reporte-excel', async (req, res) => {
   try {
     const partidas = await obtenerPartidasFiltradas(req.query);
@@ -544,8 +526,6 @@ app.get('/api/reporte-excel', async (req, res) => {
   }
 });
 
-// ==================== RUTAS PESTAÑA 3 (CEPRODER) ====================
-
 app.get('/api/ceproder', async (req, res) => {
   try {
     const data = await obtenerDatosCeproder(req.query);
@@ -559,10 +539,8 @@ app.get('/api/ceproder', async (req, res) => {
 app.get('/api/ceproder/exportar', async (req, res) => {
   try {
     const data = await obtenerDatosCeproder(req.query);
-    
     const workbook = new ExcelJS.Workbook();
     const worksheet = workbook.addWorksheet('Registros CEPRODER');
-
     worksheet.columns = [
       { header: 'N°', key: 'nro_registro', width: 10 },
       { header: 'NOMBRES Y APELLIDOS', key: 'nombres_apellidos', width: 35 },
@@ -577,12 +555,9 @@ app.get('/api/ceproder/exportar', async (req, res) => {
       { header: 'VALORIZACION', key: 'valorizacion', width: 15 },
       { header: 'COD. PARTIDA', key: 'cod_partida', width: 15 }
     ];
-
     data.forEach(row => worksheet.addRow(row));
-
     res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
     res.setHeader('Content-Disposition', 'attachment; filename="Reporte_CEPRODER.xlsx"');
-    
     await workbook.xlsx.write(res);
     res.end();
   } catch (error) {
