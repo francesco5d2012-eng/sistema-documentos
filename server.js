@@ -54,11 +54,39 @@ async function initDB() {
 }
 initDB();
 
-// <-- AJUSTE 1: Nuevos límites (50 PDFs/Word y 50 Exceles)
+// ==========================================
+// SISTEMA ANTI-SUSPENSIÓN (Keep-Alive)
+// ==========================================
+const RENDER_URL = process.env.RENDER_EXTERNAL_URL || 'https://sistema-documentos-ceproder.onrender.com/reportes.html';
+
+// Latido para Render (cada 14 minutos)
+setInterval(async () => {
+  try {
+    console.log('💓 Enviando latido a Render para evitar suspensión...');
+    const res = await fetch(RENDER_URL);
+    if (res.ok) console.log('✅ Render despierto.');
+  } catch (error) {
+    console.error('⚠️ Falló el latido a Render:', error.message);
+  }
+}, 14 * 60 * 1000); 
+
+// Latido para Neon (cada 4 minutos)
+setInterval(async () => {
+  try {
+    console.log('💓 Enviando latido a Neon DB...');
+    await pool.query('SELECT 1');
+    console.log('✅ Neon DB activa.');
+  } catch (error) {
+    console.error('⚠️ Falló el latido a Neon:', error.message);
+  }
+}, 4 * 60 * 1000);
+// ==========================================
+
+// Configuración de límites: 50 PDFs/Word, 50 Exceles y 100 Fotografías
 const multiUpload = (req, res, next) => {
   const uploader = upload.fields([
-    { name: 'pdfs', maxCount: 50 },     // Antes 10
-    { name: 'excels', maxCount: 50 },   // Antes 10
+    { name: 'pdfs', maxCount: 50 },
+    { name: 'excels', maxCount: 50 },
     { name: 'imagenes', maxCount: 100 }
   ]);
 
@@ -231,17 +259,28 @@ app.post('/api/documentos', multiUpload, async (req, res) => {
       { campo: 'imagenes', categoria: 'imagen' }
     ];
 
+    // Subida en paralelo optimizada
+    const promesasSubida = [];
     for (const g of grupos) {
       const files = (req.files && req.files[g.campo]) || [];
       for (const file of files) {
-        const { r2Key, archivoUrl } = await subirArchivoAR2(file, g.categoria, docId);
-        await pool.query(
-          `INSERT INTO documento_archivos (documento_id, categoria, nombre_original, archivo_url, r2_key)
-           VALUES ($1, $2, $3, $4, $5)`,
-          [docId, g.categoria, file.originalname, archivoUrl, r2Key]
+        promesasSubida.push(
+          (async () => {
+            try {
+              const { r2Key, archivoUrl } = await subirArchivoAR2(file, g.categoria, docId);
+              await pool.query(
+                `INSERT INTO documento_archivos (documento_id, categoria, nombre_original, archivo_url, r2_key)
+                 VALUES ($1, $2, $3, $4, $5)`,
+                [docId, g.categoria, file.originalname, archivoUrl, r2Key]
+              );
+            } catch (errFile) {
+              console.error(`⚠️ Falló archivo ${file.originalname}:`, errFile.message);
+            }
+          })()
         );
       }
     }
+    await Promise.all(promesasSubida);
 
     res.json({ ok: true, id: docId });
   } catch (err) {
@@ -268,17 +307,28 @@ app.put('/api/documentos/:id', multiUpload, async (req, res) => {
       { campo: 'imagenes', categoria: 'imagen' }
     ];
 
+    // Subida en paralelo optimizada
+    const promesasSubida = [];
     for (const g of grupos) {
       const files = (req.files && req.files[g.campo]) || [];
       for (const file of files) {
-        const { r2Key, archivoUrl } = await subirArchivoAR2(file, g.categoria, docId);
-        await pool.query(
-          `INSERT INTO documento_archivos (documento_id, categoria, nombre_original, archivo_url, r2_key)
-           VALUES ($1, $2, $3, $4, $5)`,
-          [docId, g.categoria, file.originalname, archivoUrl, r2Key]
+        promesasSubida.push(
+          (async () => {
+            try {
+              const { r2Key, archivoUrl } = await subirArchivoAR2(file, g.categoria, docId);
+              await pool.query(
+                `INSERT INTO documento_archivos (documento_id, categoria, nombre_original, archivo_url, r2_key)
+                 VALUES ($1, $2, $3, $4, $5)`,
+                [docId, g.categoria, file.originalname, archivoUrl, r2Key]
+              );
+            } catch (errFile) {
+              console.error(`⚠️ Falló archivo ${file.originalname}:`, errFile.message);
+            }
+          })()
         );
       }
     }
+    await Promise.all(promesasSubida);
 
     res.json({ ok: true });
   } catch (err) {
@@ -334,7 +384,6 @@ app.get('/api/documentos/:id/zip', async (req, res) => {
     for (const arch of archivosRes.rows) {
       if (arch.r2_key) {
         const obj = await s3Client.send(new GetObjectCommand({ Bucket: BUCKET_NAME, Key: arch.r2_key }));
-        
         const nombreArchivoUTF8 = Buffer.from(arch.nombre_original, 'utf8');
         archive.append(obj.Body, { name: `${arch.categoria.toUpperCase()}/${nombreArchivoUTF8}` });
       }
@@ -550,5 +599,8 @@ app.get('/api/ceproder/partidas', async (req, res) => {
   }
 });
 
+// ==================== ENCENDER SERVIDOR ====================
 const PORT = process.env.PORT || 3001;
-app.listen(PORT, () => console.log(`🚀 Servidor corriendo en http://localhost:${PORT}/reportes.html`));
+app.listen(PORT, '0.0.0.0', () => {
+  console.log(`🚀 Servidor corriendo en http://localhost:${PORT}/reportes.html`);
+});

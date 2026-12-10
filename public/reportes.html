@@ -429,14 +429,12 @@
           <div class="row g-3 mb-4">
             <div class="col-md-4">
               <div class="p-3 border border-secondary rounded bg-black bg-opacity-25 h-100">
-                <!-- <-- AJUSTE 2: Límite cambiado a 50 y se agregó .doc, .docx -->
                 <label class="form-label small text-danger fw-bold"><i class="bi bi-file-earmark-pdf me-1"></i>Subir PDFs/Word (Máx. 50)</label>
                 <input type="file" id="input-pdfs" class="form-control form-control-sm" accept=".pdf,.doc,.docx" multiple onchange="validarCantidadArchivos(this, 50, 'Documentos')">
               </div>
             </div>
             <div class="col-md-4">
               <div class="p-3 border border-secondary rounded bg-black bg-opacity-25 h-100">
-                <!-- <-- AJUSTE 3: Límite cambiado a 50 -->
                 <label class="form-label small text-success fw-bold"><i class="bi bi-file-earmark-excel me-1"></i>Subir Exceles (Máx. 50)</label>
                 <input type="file" id="input-excels" class="form-control form-control-sm" accept=".xls,.xlsx" multiple onchange="validarCantidadArchivos(this, 50, 'Exceles')">
               </div>
